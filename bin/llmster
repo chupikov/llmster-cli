@@ -36,6 +36,82 @@ error_msg() {
     echo -e "${ERROR}Error:${RESET} $1" >&2
 }
 
+# Configuration file handling
+load_config() {
+    local config_path=""
+    
+    # Check if --config option is specified in arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --config)
+                config_path="$2"
+                shift 2
+                ;;
+            --config=*)
+                config_path="${1#*=}"
+                shift
+                ;;
+            *)
+                shift
+                ;;
+        esac
+    done
+    
+    # If no config path specified, search in standard locations
+    if [[ -z "$config_path" ]]; then
+        for location in ./\.llmster ~/.config/llmster ~/.llmster /etc/llmster; do
+            expanded_location=$(eval echo "$location")
+            if [[ -f "$expanded_location" ]] && [[ -r "$expanded_location" ]]; then
+                config_path="$expanded_location"
+                break
+            fi
+        done
+    fi
+    
+    # If config path was specified (either via --config or found), load it
+    if [[ -n "$config_path" ]]; then
+        if [[ ! -f "$config_path" ]]; then
+            error_msg "Configuration file not found: $config_path"
+            return 1
+        fi
+        
+        if [[ ! -r "$config_path" ]]; then
+            error_msg "Configuration file not readable: $config_path"
+            return 1
+        fi
+        
+        # Parse config file
+        while IFS='=' read -r key value || [[ -n "$value" ]]; do
+            # Skip empty lines and comments
+            [[ -z "$key" ]] && continue
+            [[ "$key" =~ ^[[:space:]]*# ]] && continue
+            
+            # Remove surrounding quotes if present
+            value=$(echo "$value" | sed 's/^"//;s/"$//;s/^\[//;s/\]$//')
+            
+            # Store in environment variables prefixed with LLMSTER_
+            case "$key" in
+                bind|BIND)
+                    export LLMSTER_BIND="$value"
+                    ;;
+                port|PORT)
+                    export LLMSTER_PORT="$value"
+                    ;;
+                model|MODEL)
+                    export LLMSTER_MODEL="$value"
+                    ;;
+                ctxl|CTXL|context_length|CONTEXT_LENGTH)
+                    export LLMSTER_CONTEXT_LENGTH="$value"
+                    ;;
+                *)
+                    # Store other keys as-is
+                    export "LLMSTER_${key^^}=\"$value\""
+                    ;;
+            esac
+        done < "$config_path"
+    fi
+}
+
 # Main script execution
 main() {
     # Check if any arguments provided
@@ -47,11 +123,15 @@ main() {
     COMMAND="$1"
     shift
     
-    # Check for help requests
+    # Check for help requests before loading config (help should work even without config)
     if [[ "$COMMAND" == "help" ]] || [[ "$COMMAND" == "--help" ]] || [[ "$COMMAND" == "-h" ]]; then
         show_help
         exit 0
     fi
+    
+    # Load configuration file
+    load_config "$@"
+    shift $(($# - $#))  # Reset argument list after config loading
     
     # Validate that command is supported
     case "$COMMAND" in

@@ -1,0 +1,14 @@
+# Example LLMSTER configuration file
+# This file follows .env format (KEY=value)
+
+# Server binding address - default is 0.0.0.0
+BIND=0.0.0.0
+
+# Server port - default is 1234
+PORT=1234
+
+# Default model to load
+MODEL="gpt-3.5-turbo"
+
+# Context length for models (optional)
+CTXL=32768
