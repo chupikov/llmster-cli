@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+
+# Color definitions for messages
+INFO="\033[94m"
+SUCCESS="\033[92m"
+WARNING="\033[93m"
+ERROR="\033[91m"
+RESET="\033[0m"
+
+# Function to display help message
+show_help() {
+    echo -e "${INFO}Usage:${RESET}"
+    echo -e "  llmster <command> [options]"
+    echo -e ""
+    echo -e "${INFO}Commands:${RESET}"
+    echo -e "  start      Start the LM Studio server"
+    echo -e "  stop       Stop the LM Studio server"
+    echo -e "  restart    Restart the LM Studio server"
+    echo -e "  load       Load a model"
+    echo -e "  unload     Unload all models"
+    echo -e "  list       List locally installed models"
+    echo -e "  get        Download and install a model"
+    echo -e "  help       Display this help message"
+    echo -e ""
+    echo -e "${INFO}Options:${RESET}"
+    echo -e "  --config <path>      Path to configuration file"
+    echo -e "  --model <name>       Name of the model to load"
+    echo -e "  --bind <address>     IP address to bind"
+    echo -e "  --port <number>      Port number to listen"
+    echo -e "  -h, --help           Display this help message"
+    echo -e ""
+}
+
+# Function to display error messages
+error_msg() {
+    echo -e "${ERROR}Error:${RESET} $1" >&2
+}
+
+# Main script execution
+main() {
+    # Check if any arguments provided
+    if [ $# -eq 0 ]; then
+        error_msg "No command specified. Use 'llmster help' for usage information."
+        exit 1
+    fi
+    
+    COMMAND="$1"
+    shift
+    
+    # Check for help requests
+    if [[ "$COMMAND" == "help" ]] || [[ "$COMMAND" == "--help" ]] || [[ "$COMMAND" == "-h" ]]; then
+        show_help
+        exit 0
+    fi
+    
+    # Validate that command is supported
+    case "$COMMAND" in
+        start|stop|restart|load|unload|list|get)
+            # Command is valid, continue processing
+            ;;
+        *)
+            error_msg "Unknown command: $COMMAND. Use 'llmster help' for available commands."
+            exit 1
+            ;;
+    esac
+    
+    # TODO: Parse options and implement command handlers
+    echo -e "${INFO}Command '${COMMAND}' with arguments:$(IFS=", "; echo "\$$*")${RESET}" >&2
+    echo -e "${WARNING}Warning:${RESET} Command handler not yet implemented." >&2
+    exit 0
+}
+
+# Run main function with all arguments
+main "$@"
