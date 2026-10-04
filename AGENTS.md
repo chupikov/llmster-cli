@@ -40,7 +40,7 @@ plan", or if the question just needs a simple answer with no code changes.
 
 If information needed to complete the task is missing:
 
-1. Add the questions at the end of the report/plan file in a separate "QA" section.
+1. Add the questions at the end of the report/plan file in a separate "Questions" section.
 2. Print a message to the console saying clarification is needed.
 3. Take no further action until the questions are answered.
 
