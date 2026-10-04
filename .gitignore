@@ -1,0 +1,50 @@
+# Created by opencode
+# Common IDEs
+.vscode/
+.idea/
+nbproject/
+*.pydevproject
+.project
+.classpath
+*.swp
+*.swo
+
+# Dependencies
+/node_modules
+/vendor
+
+# Temporary and backup files
+/temp
+/tmp
+/*.tmp
+*.tmp
+*.bak
+*.bak.*
+*.old
+*.old.*
+*.orig
+*.[0-9][0-9]
+*.[0-9][0-9].*
+
+# OS-specific files
+# Windows
+Thumbs.db
+Desktop.ini
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+
+# Archive types
+*.7z
+*.dmg
+*.gz
+*.iso
+*.jar
+*.rar
+*.tar
+*.zip
