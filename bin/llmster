@@ -177,6 +177,24 @@ resolve_options() {
     export LLMSTER_RESOLVED_CONTEXT_LENGTH="$context_length"
 }
 
+# Function to check if lms command is available
+check_lms_available() {
+    if ! command -v lms >/dev/null 2>&1; then
+        error_msg "The 'lms' command is not installed or not in PATH."
+        echo -e "Please install LM Studio and ensure it's available in your PATH." >&2
+        exit 1
+    fi
+}
+
+# Function to handle status command
+handle_status() {
+    check_lms_available
+    
+    echo -e "${INFO}Checking server status...${RESET}"
+    lms status || true
+    # Don't exit on error from lms status, just return whatever it returns
+}
+
 # Configuration file handling
 load_config() {
     local config_path=""
@@ -307,7 +325,7 @@ main() {
     
     # Validate that command is supported
     case "$COMMAND" in
-        start|stop|restart|load|unload|list|get)
+        start|stop|restart|load|unload|list|get|status)
             # Command is valid, continue processing
             ;;
         *)
@@ -319,6 +337,12 @@ main() {
     # Resolve options (merge CLI args with config values and defaults)
     resolve_options "$@"
     shift $(($# - $#))  # Reset argument list after option resolution
+    
+    # Handle status command
+    if [[ "$COMMAND" == "status" ]]; then
+        handle_status
+        exit 0
+    fi
     
     # TODO: Implement command handlers for start, stop, restart, load, unload, list, get
     echo -e "${INFO}Resolved options:${RESET}" >&2
