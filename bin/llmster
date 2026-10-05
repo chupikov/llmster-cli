@@ -81,25 +81,28 @@ resolve_options() {
             --bind|--bind=*)
                 if [[ "${args[0]}" == *=* ]]; then
                     bind="${args[0]#*=}"
+                    args=("${args[@]:1}")  # Remove the option with embedded value
                 else
                     bind="${args[1]}"
-                    shift
+                    args=("${args[@]:2}")  # Remove both option and value
                 fi
                 ;;
             --port|--port=*)
                 if [[ "${args[0]}" == *=* ]]; then
                     port="${args[0]#*=}"
+                    args=("${args[@]:1}")  # Remove the option with embedded value
                 else
                     port="${args[1]}"
-                    shift
+                    args=("${args[@]:2}")  # Remove both option and value
                 fi
                 ;;
             --model|--model=*)
                 if [[ "${args[0]}" == *=* ]]; then
                     model="${args[0]#*=}"
+                    args=("${args[@]:1}")  # Remove the option with embedded value
                 else
                     model="${args[1]}"
-                    shift
+                    args=("${args[@]:2}")  # Remove both option and value
                 fi
                 ;;
             --ctxl|--context-length|--ctxl=*|--context-length=*)
@@ -107,18 +110,22 @@ resolve_options() {
                 local key="${args[0]}"
                 if [[ "$key" == *=* ]]; then
                     context_length="${key#*=}"
+                    args=("${args[@]:1}")  # Remove the option with embedded value
                 else
                     context_length="${args[1]}"
-                    shift
+                    args=("${args[@]:2}")  # Remove both option and value
                 fi
                 ;;
             --config|--help|-h)
                 # Skip config and help flags (already processed)
                 if [[ "${args[0]}" =~ --config(\=|$) ]]; then
-                    shift
-                    [[ ${#args[@]} -gt 0 ]] && shift
+                    if [[ "${args[0]}" == *=* ]]; then
+                        args=("${args[@]:1}")  # Remove the option with embedded value
+                    else
+                        args=("${args[@]:2}")  # Remove both option and value
+                    fi
                 else
-                    shift
+                    args=("${args[@]:1}")  # Remove other flags
                 fi
                 ;;
             *)
@@ -126,7 +133,7 @@ resolve_options() {
                 if [[ -z "$model" ]]; then
                     model="${args[0]}"
                 fi
-                shift
+                args=("${args[@]:1}")
                 ;;
         esac
     done
@@ -254,8 +261,39 @@ main() {
         exit 1
     fi
     
-    COMMAND="$1"
-    shift
+    # Find the command (first non-option argument)
+    local args=("$@")
+    local COMMAND=""
+    while [[ ${#args[@]} -gt 0 ]]; do
+        case "${args[0]}" in
+            --*=*|--*|-*)
+                # This is an option, skip it
+                # Check if it has =value form (no separate value to skip)
+                if [[ "${args[0]}" == *=* ]]; then
+                    args=("${args[@]:1}")  # Only shift once for --option=value form
+                else
+                    args=("${args[@]:1}")  # Shift the option
+                    if [[ ${#args[@]} -gt 0 ]] && ! [[ "${args[0]}" =~ ^- ]]; then
+                        args=("${args[@]:1}")  # Shift the separate value if it exists
+                    fi
+                fi
+                ;;
+            *)
+                # This is the command
+                COMMAND="${args[0]}"
+                break
+                ;;
+        esac
+    done
+    
+    if [[ -z "$COMMAND" ]]; then
+        error_msg "No command specified. Use 'llmster help' for usage information."
+        exit 1
+    fi
+    
+    # Remove the command from args and shift to pass remaining arguments
+    args=("${args[@]:1}")
+    set -- "${args[@]}"
     
     # Check for help requests before loading config (help should work even without config)
     if [[ "$COMMAND" == "help" ]] || [[ "$COMMAND" == "--help" ]] || [[ "$COMMAND" == "-h" ]]; then
@@ -263,7 +301,7 @@ main() {
         exit 0
     fi
     
-    # Load configuration file
+    # Load configuration file (pass remaining arguments)
     load_config "$@"
     shift $(($# - $#))  # Reset argument list after config loading
     
