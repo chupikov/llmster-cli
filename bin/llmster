@@ -189,10 +189,94 @@ check_lms_available() {
 # Function to handle status command
 handle_status() {
     check_lms_available
-    
+   
     echo -e "${INFO}Checking server status...${RESET}"
     lms status || true
     # Don't exit on error from lms status, just return whatever it returns
+}
+
+# Function to handle start command
+handle_start() {
+    check_lms_available
+   
+    echo -e "${INFO}Starting LM Studio server...${RESET}"
+   
+    # Start the server with resolved options
+    local bind="$LLMSTER_RESOLVED_BIND"
+    local port="$LLMSTER_RESOLVED_PORT"
+
+    if lms server start --host "$bind" --port "$port" >/dev/null 2>&1; then
+        echo -e "${SUCCESS}Server started successfully on $bind:$port${RESET}"
+    else
+        error_msg "Failed to start the server"
+        exit 1
+    fi
+   
+    # Load model if specified
+    local model="$LLMSTER_RESOLVED_MODEL"
+    if [[ -n "$model" ]]; then
+        echo -e "${INFO}Loading model: $model${RESET}"
+       
+        # Check if model exists locally
+        if ! lms list 2>/dev/null | grep -q "$model"; then
+            error_msg "Model '$model' not found in local models. Use 'llmster get $model' to download it."
+            exit 1
+        fi
+       
+        # Unload any currently loaded model
+        if lms status 2>/dev/null | grep -q "Model is loaded"; then
+            echo -e "${INFO}Unloading current model...${RESET}"
+            if ! lms unload >/dev/null 2>&1; then
+                error_msg "Failed to unload current model"
+                exit 1
+            fi
+        fi
+       
+        # Load the specified model with context length
+        local ctxl="$LLMSTER_RESOLVED_CONTEXT_LENGTH"
+        if lms load "$model" --context-length "$ctxl" >/dev/null 2>&1; then
+            echo -e "${SUCCESS}Model '$model' loaded successfully with context length $ctxl${RESET}"
+        else
+            error_msg "Failed to load model '$model'"
+            exit 1
+        fi
+    fi
+}
+
+# Function to handle stop command
+handle_stop() {
+    check_lms_available
+   
+    echo -e "${INFO}Stopping LM Studio server...${RESET}"
+   
+    # Check if server is running
+    if ! lms status 2>/dev/null | grep -q "Server: ON"; then
+        echo -e "${WARNING}Server is not currently running.${RESET}"
+        return 0
+    fi
+   
+    # Unload any loaded models first
+    if lms status 2>/dev/null | grep -q "Loaded Models"; then
+        echo -e "${INFO}Unloading current model...${RESET}"
+        if ! lms unload >/dev/null 2>&1; then
+            error_msg "Warning: Failed to unload current model, continuing with server stop"
+        fi
+    fi
+   
+    # Stop the server
+    if lms server stop >/dev/null 2>&1; then
+        echo -e "${SUCCESS}Server stopped successfully${RESET}"
+    else
+        error_msg "Failed to stop the server"
+        exit 1
+    fi
+   
+    # Verify server has stopped
+    sleep 1
+    if lms status 2>/dev/null | grep -q "Server: ON"; then
+        error_msg "Server did not stop properly. Please check manually."
+        exit 1
+    fi
 }
 
 # Configuration file handling
@@ -342,16 +426,32 @@ main() {
     if [[ "$COMMAND" == "status" ]]; then
         handle_status
         exit 0
-    fi
+    elif [[ "$COMMAND" == "start" ]]; then
+        handle_start
     
-    # TODO: Implement command handlers for start, stop, restart, load, unload, list, get
-    echo -e "${INFO}Resolved options:${RESET}" >&2
-    echo -e "  bind: $LLMSTER_RESOLVED_BIND" >&2
-    echo -e "  port: $LLMSTER_RESOLVED_PORT" >&2
-    if [[ -n "$LLMSTER_RESOLVED_MODEL" ]]; then
-        echo -e "  model: $LLMSTER_RESOLVED_MODEL" >&2
+    # Handle stop command
+    elif [[ "$COMMAND" == "stop" ]]; then
+        handle_stop
+    
+    # Handle restart command
+    elif [[ "$COMMAND" == "restart" ]]; then
+        check_lms_available
+       
+        echo -e "${INFO}Restarting LM Studio server...${RESET}"
+        handle_stop
+        sleep 2
+        handle_start
+    
+    # TODO: Implement command handlers for load, unload, list, get
+    else
+        echo -e "${INFO}Resolved options:${RESET}" >&2
+        echo -e "  bind: $LLMSTER_RESOLVED_BIND" >&2
+        echo -e "  port: $LLMSTER_RESOLVED_PORT" >&2
+        if [[ -n "$LLMSTER_RESOLVED_MODEL" ]]; then
+            echo -e "  model: $LLMSTER_RESOLVED_MODEL" >&2
+        fi
+        echo -e "${WARNING}Warning:${RESET} Command handler not yet implemented for '$COMMAND'." >&2
     fi
-    echo -e "${WARNING}Warning:${RESET} Command handler not yet implemented for '$COMMAND'." >&2
 }
 
 # Run main function with all arguments
