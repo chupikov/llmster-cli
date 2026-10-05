@@ -48,3 +48,7 @@ Desktop.ini
 *.rar
 *.tar
 *.zip
+
+# Project files
+
+/.llmster

@@ -36,6 +36,140 @@ error_msg() {
     echo -e "${ERROR}Error:${RESET} $1" >&2
 }
 
+# Validation functions
+validate_port() {
+    local port="$1"
+    # Check if port is a number between 1 and 65535
+    if [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; then
+        return 0
+    fi
+    return 1
+}
+
+validate_ip() {
+    local ip="$1"
+    # Check for IPv4 format
+    if [[ "$ip" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+        # Split into octets and validate each one
+        IFS='.' read -ra OCTETS <<< "$ip"
+        for octet in "${OCTETS[@]}"; do
+            if [ "$octet" -gt 255 ]; then
+                return 1
+            fi
+        done
+        return 0
+    fi
+    # Check for hostname or special values (like 0.0.0.0)
+    if [[ "$ip" == "0.0.0.0" ]] || [[ "$ip" =~ ^[a-zA-Z0-9.-]+$ ]]; then
+        return 0
+    fi
+    return 1
+}
+
+# Option resolution function
+resolve_options() {
+    # Set defaults
+    local bind="0.0.0.0"
+    local port="1234"
+    local model=""
+    local context_length="32768"
+    
+    # Parse command-line options (use a copy of arguments)
+    local args=("$@")
+    while [[ ${#args[@]} -gt 0 ]]; do
+        case "${args[0]}" in
+            --bind|--bind=*)
+                if [[ "${args[0]}" == *=* ]]; then
+                    bind="${args[0]#*=}"
+                else
+                    bind="${args[1]}"
+                    shift
+                fi
+                ;;
+            --port|--port=*)
+                if [[ "${args[0]}" == *=* ]]; then
+                    port="${args[0]#*=}"
+                else
+                    port="${args[1]}"
+                    shift
+                fi
+                ;;
+            --model|--model=*)
+                if [[ "${args[0]}" == *=* ]]; then
+                    model="${args[0]#*=}"
+                else
+                    model="${args[1]}"
+                    shift
+                fi
+                ;;
+            --ctxl|--context-length|--ctxl=*|--context-length=*)
+                # Handle both short and long option names
+                local key="${args[0]}"
+                if [[ "$key" == *=* ]]; then
+                    context_length="${key#*=}"
+                else
+                    context_length="${args[1]}"
+                    shift
+                fi
+                ;;
+            --config|--help|-h)
+                # Skip config and help flags (already processed)
+                if [[ "${args[0]}" =~ --config(\=|$) ]]; then
+                    shift
+                    [[ ${#args[@]} -gt 0 ]] && shift
+                else
+                    shift
+                fi
+                ;;
+            *)
+                # Model name as positional argument (for load/get commands)
+                if [[ -z "$model" ]]; then
+                    model="${args[0]}"
+                fi
+                shift
+                ;;
+        esac
+    done
+    
+    # Apply config values (lower priority than CLI)
+    if [[ -n "${LLMSTER_BIND:-}" ]]; then
+        bind="$LLMSTER_BIND"
+    fi
+    if [[ -n "${LLMSTER_PORT:-}" ]]; then
+        port="$LLMSTER_PORT"
+    fi
+    if [[ -n "${LLMSTER_MODEL:-}" ]]; then
+        model="$LLMSTER_MODEL"
+    fi
+    if [[ -n "${LLMSTER_CONTEXT_LENGTH:-}" ]]; then
+        context_length="$LLMSTER_CONTEXT_LENGTH"
+    fi
+    
+    # Validate values
+    local errors=()
+    if ! validate_port "$port"; then
+        errors+=("Invalid port number: $port (must be between 1 and 65535)")
+    fi
+    
+    if ! validate_ip "$bind"; then
+        errors+=("Invalid IP address or hostname: $bind")
+    fi
+    
+    if [[ ${#errors[@]} -gt 0 ]]; then
+        echo -e "${WARNING}Warning:${RESET}" >&2
+        for error in "${errors[@]}"; do
+            echo -e "  - $error" >&2
+        done
+        echo -e "${WARNING}Proceeding with invalid values may cause issues.${RESET}" >&2
+    fi
+    
+    # Export resolved options for use by command handlers
+    export LLMSTER_RESOLVED_BIND="$bind"
+    export LLMSTER_RESOLVED_PORT="$port"
+    export LLMSTER_RESOLVED_MODEL="$model"
+    export LLMSTER_RESOLVED_CONTEXT_LENGTH="$context_length"
+}
+
 # Configuration file handling
 load_config() {
     local config_path=""
@@ -144,10 +278,18 @@ main() {
             ;;
     esac
     
-    # TODO: Parse options and implement command handlers
-    echo -e "${INFO}Command '${COMMAND}' with arguments:$(IFS=", "; echo "\$$*")${RESET}" >&2
-    echo -e "${WARNING}Warning:${RESET} Command handler not yet implemented." >&2
-    exit 0
+    # Resolve options (merge CLI args with config values and defaults)
+    resolve_options "$@"
+    shift $(($# - $#))  # Reset argument list after option resolution
+    
+    # TODO: Implement command handlers for start, stop, restart, load, unload, list, get
+    echo -e "${INFO}Resolved options:${RESET}" >&2
+    echo -e "  bind: $LLMSTER_RESOLVED_BIND" >&2
+    echo -e "  port: $LLMSTER_RESOLVED_PORT" >&2
+    if [[ -n "$LLMSTER_RESOLVED_MODEL" ]]; then
+        echo -e "  model: $LLMSTER_RESOLVED_MODEL" >&2
+    fi
+    echo -e "${WARNING}Warning:${RESET} Command handler not yet implemented for '$COMMAND'." >&2
 }
 
 # Run main function with all arguments
