@@ -199,10 +199,115 @@ check_lms_available() {
 # Function to handle status command
 handle_status() {
     check_lms_available
-   
+    
     echo -e "${INFO}Checking server status...${RESET}"
     lms status || true
     # Don't exit on error from lms status, just return whatever it returns
+}
+
+# Function to handle load command
+handle_load() {
+    check_lms_available
+    
+    local model=""
+    # Parse model name from arguments (either --model or positional argument)
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --model|--model=*)
+                if [[ "$1" == *=* ]]; then
+                    model="${1#*=}"
+                else
+                    model="$2"
+                    shift
+                fi
+                ;;
+            *)
+                # Treat non-option arguments as model name
+                model="$1"
+                ;;
+        esac
+        shift
+    done
+    
+    # Validate that model name is provided
+    if [[ -z "$model" ]]; then
+        error_msg "Model name not specified. Usage: llmster load <MODEL_NAME>"
+        exit 1
+    fi
+    
+    echo -e "${INFO}Loading model: $model${RESET}"
+    
+    # Check if model exists locally
+    if ! lms ls 2>/dev/null | grep -q "$model"; then
+        error_msg "Model '$model' not found in local models. Use 'llmster get $model' to download it."
+        exit 1
+    fi
+    
+    # Check if a model is already loaded and different from requested
+    local status_output=$(lms status 2>/dev/null)
+    if echo "$status_output" | grep -q "Model is loaded"; then
+        # Get currently loaded model name
+        local current_model=$(echo "$status_output" | grep -oP 'Loaded Models.*\n' | tail -1 | xargs)
+        current_model=$(echo "$current_model" | tr -d '[:space:]')
+        
+        echo -e "${INFO}Current model: $current_model${RESET}"
+        
+        if [[ "$current_model" != "$model" ]]; then
+            echo -e "${INFO}Unloading current model...${RESET}"
+            if ! lms unload >/dev/null 2>&1; then
+                error_msg "Failed to unload current model"
+                exit 1
+            fi
+        else
+            echo -e "${SUCCESS}Model '$model' is already loaded.${RESET}"
+            return 0
+        fi
+    fi
+    
+    # Load the specified model with context length
+    local ctxl="${LLMSTER_RESOLVED_CONTEXT_LENGTH:-32768}"
+    
+    if lms load "$model" --context-length "$ctxl"; then
+        echo -e "${SUCCESS}Model '$model' loaded successfully with context length $ctxl${RESET}"
+    else
+        error_msg "Failed to load model '$model'"
+        exit 1
+    fi
+}
+
+# Function to handle unload command
+handle_unload() {
+    check_lms_available
+    
+    echo -e "${INFO}Unloading all models...${RESET}"
+    
+    # Check if any model is loaded
+    if lms status 2>/dev/null | grep -q "Loaded Models"; then
+        if lms unload >/dev/null 2>&1; then
+            echo -e "${SUCCESS}All models unloaded successfully${RESET}"
+        else
+            error_msg "Failed to unload models"
+            exit 1
+        fi
+    else
+        echo -e "${WARNING}No models are currently loaded.${RESET}"
+    fi
+}
+
+# Function to handle list command
+handle_list() {
+    check_lms_available
+    
+    echo -e "${INFO}Listing locally installed models...${RESET}"
+    lms ls || true
+}
+
+# Function to handle get command  
+handle_get() {
+    check_lms_available
+    
+    # Pass all arguments directly to lms get
+    lms get "$@" || exit 1
 }
 
 # Function to handle start command
@@ -257,18 +362,69 @@ handle_start() {
     fi
 }
 
+# Function to get current server information
+get_server_info() {
+    local running=false
+    local port=""
+    
+    # Check if server is running and get port info
+    if lms status 2>/dev/null | grep -q "Server: ON"; then
+        running=true
+        # Try to get JSON output for port information
+        if command -v jq >/dev/null 2>&1; then
+            local json_output=$(lms server status --json 2>/dev/null)
+            if [[ -n "$json_output" ]]; then
+                port=$(echo "$json_output" | jq -r '.port // empty' 2>/dev/null || echo "")
+            fi
+        fi
+    fi
+    
+    # Export results
+    export LLMSTER_SERVER_RUNNING="$running"
+    export LLMSTER_CURRENT_PORT="$port"
+}
+
+# Function to get currently loaded model info
+get_loaded_model_info() {
+    local model_name=""
+    local context_length="32768"
+    
+    # Check if any model is loaded using JSON output
+    if command -v jq >/dev/null 2>&1; then
+        local json_output=$(lms ps --json 2>/dev/null)
+        if [[ -n "$json_output" ]] && ! echo "$json_output" | jq 'empty' 2>/dev/null; then
+            # Get first LLM model from the array
+            model_name=$(echo "$json_output" | jq -r '[.[] | select(.type == "llm")][0].modelKey // empty' 2>/dev/null || echo "")
+            context_length=$(echo "$json_output" | jq -r '[.[] | select(.type == "llm")][0].contextLength // 32768' 2>/dev/null || echo "32768")
+        fi
+    fi
+    
+    # Fallback to text parsing if JSON fails
+    if [[ -z "$model_name" ]]; then
+        local status_output=$(lms status 2>/dev/null)
+        if echo "$status_output" | grep -q "Model is loaded"; then
+            model_name=$(echo "$status_output" | grep -oP 'Loaded Models.*\n' | tail -1 | xargs)
+            model_name=$(echo "$model_name" | tr -d '[:space:]')
+        fi
+    fi
+    
+    # Export results
+    export LLMSTER_LOADED_MODEL="$model_name"
+    export LLMSTER_LOADED_CONTEXT_LENGTH="$context_length"
+}
+
 # Function to handle stop command
 handle_stop() {
     check_lms_available
-   
+    
     echo -e "${INFO}Stopping LM Studio server...${RESET}"
-   
+    
     # Check if server is running
     if ! lms status 2>/dev/null | grep -q "Server: ON"; then
         echo -e "${WARNING}Server is not currently running.${RESET}"
         return 0
     fi
-   
+    
     # Unload any loaded models first
     if lms status 2>/dev/null | grep -q "Loaded Models"; then
         echo -e "${INFO}Unloading current model...${RESET}"
@@ -276,7 +432,7 @@ handle_stop() {
             error_msg "Warning: Failed to unload current model, continuing with server stop"
         fi
     fi
-   
+    
     # Stop the server
     if lms server stop >/dev/null 2>&1; then
         echo -e "${SUCCESS}Server stopped successfully${RESET}"
@@ -284,7 +440,7 @@ handle_stop() {
         error_msg "Failed to stop the server"
         exit 1
     fi
-   
+    
     # Verify server has stopped
     sleep 1
     if lms status 2>/dev/null | grep -q "Server: ON"; then
@@ -440,31 +596,75 @@ main() {
     if [[ "$COMMAND" == "status" ]]; then
         handle_status
         exit 0
+    
+    # Handle start command
     elif [[ "$COMMAND" == "start" ]]; then
         handle_start
-    
+        exit 0
+
     # Handle stop command
     elif [[ "$COMMAND" == "stop" ]]; then
         handle_stop
+        exit 0
+    fi
     
     # Handle restart command
-    elif [[ "$COMMAND" == "restart" ]]; then
+    if [[ "$COMMAND" == "restart" ]]; then
         check_lms_available
-       
+        
         echo -e "${INFO}Restarting LM Studio server...${RESET}"
+        
+        # Get current server state and model info if no CLI arguments provided
+        local has_cli_args=0
+        for arg in "$@"; do
+            if [[ "$arg" != "--config" ]] && [[ "$arg" != *=* ]]; then
+                has_cli_args=1
+                break
+            fi
+        done
+        
+        # If no explicit arguments provided, try to detect current state
+        if [[ $has_cli_args -eq 0 ]]; then
+            get_server_info
+            get_loaded_model_info
+            
+            # Use detected values only if CLI didn't override them
+            if [[ ${LLMSTER_SERVER_RUNNING:-false} == "true" ]] && [[ -z "${LLMSTER_RESOLVED_PORT:-}" ]]; then
+                export LLMSTER_RESOLVED_PORT="${LLMSTER_CURRENT_PORT:-}"
+            fi
+            
+            if [[ -z "${LLMSTER_RESOLVED_MODEL:-}" ]] && [[ -n "${LLMSTER_LOADED_MODEL:-}" ]]; then
+                export LLMSTER_RESOLVED_MODEL="${LLMSTER_LOADED_MODEL}"
+            fi
+            
+            if [[ -z "${LLMSTER_RESOLVED_CONTEXT_LENGTH:-}" ]] && [[ -n "${LLMSTER_LOADED_CONTEXT_LENGTH:-}" ]]; then
+                export LLMSTER_RESOLVED_CONTEXT_LENGTH="${LLMSTER_LOADED_CONTEXT_LENGTH}"
+            fi
+        fi
+        
         handle_stop
         sleep 2
         handle_start
+    fi
     
-    # TODO: Implement command handlers for load, unload, list, get
-    else
-        echo -e "${INFO}Resolved options:${RESET}" >&2
-        echo -e "  bind: $LLMSTER_RESOLVED_BIND" >&2
-        echo -e "  port: $LLMSTER_RESOLVED_PORT" >&2
-        if [[ -n "$LLMSTER_RESOLVED_MODEL" ]]; then
-            echo -e "  model: $LLMSTER_RESOLVED_MODEL" >&2
-        fi
-        echo -e "${WARNING}Warning:${RESET} Command handler not yet implemented for '$COMMAND'." >&2
+    # Handle load command
+    if [[ "$COMMAND" == "load" ]]; then
+         handle_load "$@"
+    fi
+    
+    # Handle unload command
+    if [[ "$COMMAND" == "unload" ]]; then
+        handle_unload
+    fi
+    
+    # Handle list command
+    if [[ "$COMMAND" == "list" ]]; then
+        handle_list
+    fi
+    
+    # Handle get command
+    if [[ "$COMMAND" == "get" ]]; then
+        handle_get "$@"
     fi
 }
 
