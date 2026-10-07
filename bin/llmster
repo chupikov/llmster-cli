@@ -209,34 +209,18 @@ handle_status() {
 handle_load() {
     check_lms_available
     
-    local model=""
-    # Parse model name from arguments (either --model or positional argument)
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --model|--model=*)
-                if [[ "$1" == *=* ]]; then
-                    model="${1#*=}"
-                else
-                    model="$2"
-                    shift
-                fi
-                ;;
-            *)
-                # Treat non-option arguments as model name
-                model="$1"
-                ;;
-        esac
-        shift
-    done
+    # Get resolved options from resolve_options function
+    local model="${LLMSTER_RESOLVED_MODEL:-}"
+    local ctxl="${LLMSTER_RESOLVED_CONTEXT_LENGTH:-32768}"
     
-    # Validate that model name is provided
+    # Validate that model name is provided (from CLI or config)
     if [[ -z "$model" ]]; then
-        error_msg "Model name not specified. Usage: llmster load <MODEL_NAME>"
+        error_msg "Model name not specified. Usage: llmster load [--model MODEL_NAME]"
         exit 1
     fi
-    
+
     echo -e "${INFO}Loading model: $model${RESET}"
-    
+
     # Check if model exists locally
     if ! lms ls 2>/dev/null | grep -q "$model"; then
         error_msg "Model '$model' not found in local models. Use 'llmster get $model' to download it."
@@ -245,7 +229,7 @@ handle_load() {
     
     # Check if a model is already loaded and different from requested
     local status_output=$(lms status 2>/dev/null)
-    if echo "$status_output" | grep -q "Model is loaded"; then
+    if echo "$status_output" | grep -q "Loaded Models"; then
         # Get currently loaded model name
         local current_model=$(echo "$status_output" | grep -oP 'Loaded Models.*\n' | tail -1 | xargs)
         current_model=$(echo "$current_model" | tr -d '[:space:]')
@@ -254,7 +238,7 @@ handle_load() {
         
         if [[ "$current_model" != "$model" ]]; then
             echo -e "${INFO}Unloading current model...${RESET}"
-            if ! lms unload >/dev/null 2>&1; then
+            if ! lms unload --all >/dev/null 2>&1; then
                 error_msg "Failed to unload current model"
                 exit 1
             fi
@@ -265,8 +249,6 @@ handle_load() {
     fi
     
     # Load the specified model with context length
-    local ctxl="${LLMSTER_RESOLVED_CONTEXT_LENGTH:-32768}"
-    
     if lms load "$model" --context-length "$ctxl"; then
         echo -e "${SUCCESS}Model '$model' loaded successfully with context length $ctxl${RESET}"
     else
@@ -324,7 +306,7 @@ handle_start() {
     if $cmd >/dev/null 2>&1; then
         echo -e "${SUCCESS}Server started successfully on $bind:$port${RESET}"
     else
-        error_msg "Failed to start the server"
+        error_msg "Failed to start the server on ${bind}:${port}"
         exit 1
     fi
    
