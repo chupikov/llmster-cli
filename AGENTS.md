@@ -9,6 +9,10 @@ We're working on the one application and helper Bash scripts for the headless "L
 
 ## Working agreements
 
+### Main rule
+
+No assumptions - use facts only! Check your assumptions in the internet or ask questions to user.
+
 ### Restrictions
 
 * Do not modify source code until asked!
@@ -43,4 +47,27 @@ If information needed to complete the task is missing:
 1. Add the questions at the end of the report/plan file in a separate "Questions" section.
 2. Print a message to the console saying clarification is needed.
 3. Take no further action until the questions are answered.
+
+### Test `lms` calls in the `llmster` script
+
+NEVER RUN `lms server`, `lms load` and `lms unload` COMMANDS! Instead `echo` command how it should be executed and check that echoed string matched to expectations, for example:
+
+```bash
+    # Start the server with resolved options
+    local bind="$LLMSTER_RESOLVED_BIND"
+    local port="$LLMSTER_RESOLVED_PORT"
+    local cmd="lms server start --bind ${bind} --port ${port}"
+
+    echo "${cmd}" # Check this output and compare with expectations
+    echo "PORT = ${port} | HOST = ${bind}" # Or print like this and compare output with expectations
+    exit 1000 # Return 1000 to detect debug output
+
+    if lms server start --bind "$bind" --port "$port" >/dev/null 2>&1; then
+        # ...
+```
+
+
+## Checking correct syntax of command
+
+As soon in the background we using `lms` console command pleas use `lms help` and `lms help <COMMAND>` to get detailed and correct information about `lms` command usage.
 

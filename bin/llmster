@@ -68,13 +68,19 @@ validate_ip() {
 
 # Option resolution function
 resolve_options() {
-    # Set defaults
+    # Set defaults and track if they were set by CLI
     local bind="0.0.0.0"
     local port="1234"
     local model=""
     local context_length="32768"
     
-    # Parse command-line options (use a copy of arguments)
+    # Flags to track if values were set by CLI
+    local cli_bind_set=0
+    local cli_port_set=0
+    local cli_model_set=0
+    local cli_context_length_set=0
+    
+    # Parse command-line options first (CLI has highest priority)
     local args=("$@")
     while [[ ${#args[@]} -gt 0 ]]; do
         case "${args[0]}" in
@@ -86,6 +92,7 @@ resolve_options() {
                     bind="${args[1]}"
                     args=("${args[@]:2}")  # Remove both option and value
                 fi
+                cli_bind_set=1
                 ;;
             --port|--port=*)
                 if [[ "${args[0]}" == *=* ]]; then
@@ -95,6 +102,7 @@ resolve_options() {
                     port="${args[1]}"
                     args=("${args[@]:2}")  # Remove both option and value
                 fi
+                cli_port_set=1
                 ;;
             --model|--model=*)
                 if [[ "${args[0]}" == *=* ]]; then
@@ -104,6 +112,7 @@ resolve_options() {
                     model="${args[1]}"
                     args=("${args[@]:2}")  # Remove both option and value
                 fi
+                cli_model_set=1
                 ;;
             --ctxl|--context-length|--ctxl=*|--context-length=*)
                 # Handle both short and long option names
@@ -115,6 +124,7 @@ resolve_options() {
                     context_length="${args[1]}"
                     args=("${args[@]:2}")  # Remove both option and value
                 fi
+                cli_context_length_set=1
                 ;;
             --config|--help|-h)
                 # Skip config and help flags (already processed)
@@ -138,18 +148,18 @@ resolve_options() {
         esac
     done
     
-    # Apply config values (lower priority than CLI)
-    if [[ -n "${LLMSTER_BIND:-}" ]]; then
-        bind="$LLMSTER_BIND"
+    # Apply config values only if CLI didn't set them (config has lower priority than CLI)
+    if [[ $cli_bind_set -eq 0 ]] && [[ -n "${LLMSTER_BIND:-}" ]]; then
+        bind="${LLMSTER_BIND}"
     fi
-    if [[ -n "${LLMSTER_PORT:-}" ]]; then
-        port="$LLMSTER_PORT"
+    if [[ $cli_port_set -eq 0 ]] && [[ -n "${LLMSTER_PORT:-}" ]]; then
+        port="${LLMSTER_PORT}"
     fi
-    if [[ -n "${LLMSTER_MODEL:-}" ]]; then
-        model="$LLMSTER_MODEL"
+    if [[ $cli_model_set -eq 0 ]] && [[ -n "${LLMSTER_MODEL:-}" ]]; then
+        model="${LLMSTER_MODEL}"
     fi
-    if [[ -n "${LLMSTER_CONTEXT_LENGTH:-}" ]]; then
-        context_length="$LLMSTER_CONTEXT_LENGTH"
+    if [[ $cli_context_length_set -eq 0 ]] && [[ -n "${LLMSTER_CONTEXT_LENGTH:-}" ]]; then
+        context_length="${LLMSTER_CONTEXT_LENGTH}"
     fi
     
     # Validate values
@@ -204,8 +214,9 @@ handle_start() {
     # Start the server with resolved options
     local bind="$LLMSTER_RESOLVED_BIND"
     local port="$LLMSTER_RESOLVED_PORT"
+    local cmd="lms server start --bind ${bind} --port ${port}"
 
-    if lms server start --host "$bind" --port "$port" >/dev/null 2>&1; then
+    if $cmd >/dev/null 2>&1; then
         echo -e "${SUCCESS}Server started successfully on $bind:$port${RESET}"
     else
         error_msg "Failed to start the server"
@@ -216,9 +227,9 @@ handle_start() {
     local model="$LLMSTER_RESOLVED_MODEL"
     if [[ -n "$model" ]]; then
         echo -e "${INFO}Loading model: $model${RESET}"
-       
+
         # Check if model exists locally
-        if ! lms list 2>/dev/null | grep -q "$model"; then
+        if ! lms ls 2>/dev/null | grep -q "$model"; then
             error_msg "Model '$model' not found in local models. Use 'llmster get $model' to download it."
             exit 1
         fi
@@ -234,7 +245,10 @@ handle_start() {
        
         # Load the specified model with context length
         local ctxl="$LLMSTER_RESOLVED_CONTEXT_LENGTH"
-        if lms load "$model" --context-length "$ctxl" >/dev/null 2>&1; then
+
+        cmd="lms load ${model} --context-length ${ctxl}"
+
+        if $cmd; then
             echo -e "${SUCCESS}Model '$model' loaded successfully with context length $ctxl${RESET}"
         else
             error_msg "Failed to load model '$model'"
