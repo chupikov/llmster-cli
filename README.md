@@ -1,7 +1,7 @@
 Tools for LM Studio / `llmster`
 ===============================
 
-A command-line wrapper for LM Studio's [llmster](https://lmstudio.ai/docs/developer/core/headless) - the core engine of LM Studio, packaged to be server-native without reliance on the GUI.
+A command-line wrapper for [`lms` CLI tool](https://lmstudio.ai/docs/developer/core/headless) of the `llmster` (the core engine of [LM Studio](https://lmstudio.ai/), headless mode).
 
 This project provides a convenient Bash interface (`llmster`) and optional web management application to control headless LM Studio instances on Linux systems.
 
@@ -248,14 +248,19 @@ cat ./.llmster
 llmster start --config /path/to/.llmster
 ```
 
-### Debug Mode
 
-Enable debug output by modifying the llmster script or adding:
+Disclaimer & Trademarks
+-----------------------
 
-```bash
-set -x  # Enable command tracing
-export LLMSTER_DEBUG=1  # If implemented
-```
+This is an independent, unofficial third-party utility created to assist with configuring, running, and managing `llmster`. It is **not** affiliated with, endorsed by, sponsored by, or officially connected to Element Labs, Inc. or LM Studio.
+
+"LM Studio", "llmster", and related logos or product names are trademarks or service marks of **Element Labs, Inc.** (or their respective owners). Any use of these names in this repository is strictly for identification and compatibility purposes only (nominative fair use) and does not imply ownership, endorsement, or commercial use of those marks.
+
+
+License
+-------
+
+This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
 
 
 Additional Resources
